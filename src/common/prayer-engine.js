@@ -249,9 +249,10 @@ export class PrayerEngine {
 
     // Apply manual minute offsets
     const toDateObj = (hoursDec, offsetMin) => {
-      const totalMin = Math.round(hoursDec * 60.0) + offsetMin;
-      const h = Math.floor(totalMin / 60.0);
-      const m = totalMin % 60;
+      const rawTotalMin = Math.round(hoursDec * 60.0) + offsetMin;
+      const wrappedMin = ((rawTotalMin % 1440) + 1440) % 1440;
+      const h = Math.floor(wrappedMin / 60);
+      const m = wrappedMin % 60;
       const pad = (n) => (n < 10 ? '0' : '') + n;
       const time24 = `${pad(h)}:${pad(m)}`;
       const period = h >= 12 ? 'PM' : 'AM';
@@ -260,7 +261,7 @@ export class PrayerEngine {
       const timeStr = this.timeFormat === '24h' ? time24 : time12;
 
       // Absolute UTC timestamp independent of device firmware timezone
-      const timestamp = Date.UTC(year, month - 1, day, h, m, 0) - (tz * 3600 * 1000);
+      const timestamp = Date.UTC(year, month - 1, day, 0, rawTotalMin, 0) - (tz * 3600 * 1000);
       const d = new Date(timestamp);
 
       return {

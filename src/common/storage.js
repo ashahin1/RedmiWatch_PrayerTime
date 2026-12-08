@@ -15,6 +15,9 @@ export const DEFAULT_SETTINGS = {
   latitude: DEFAULT_CITY.lat,
   longitude: DEFAULT_CITY.lon,
   timezone: DEFAULT_CITY.timezone !== undefined ? DEFAULT_CITY.timezone : 3,
+  dstRule: DEFAULT_CITY.dstRule || 'none',
+  timezoneMode: 'auto', // 'auto' or 'manual'
+  manualTimezone: null,
   cityName: DEFAULT_CITY.name,
   savedGpsLat: null,
   savedGpsLon: null,

@@ -17,7 +17,7 @@
         <div class="card-header">
           <text class="card-title">Active: {{ currentCityName }}</text>
         </div>
-        <text class="card-subtitle">{{ currentCoords }}</text>
+        <text class="card-subtitle">{{ currentCoords }} • {{ activeTimezoneLabel }}</text>
         <div class="gps-btn" onclick="acquireGps">
           <text class="gps-btn-text">{{ gpsBtnText }}</text>
         </div>
@@ -25,6 +25,26 @@
           <text class="saved-gps-text">📍 Use Saved GPS ({{ savedGpsCoords }})</text>
         </div>
         <text class="gps-status" if="{{ gpsStatusMsg }}">{{ gpsStatusMsg }}</text>
+      </div>
+
+      <!-- Timezone & DST Section -->
+      <div class="section-box">
+        <text class="section-label">TIMEZONE & DST</text>
+      </div>
+
+      <div for="{{ tzModeList }}" class="preset-row {{ $item.isSelected ? 'selected-row' : '' }}" onclick="selectTimezoneMode($item.key)">
+        <text class="method-name {{ $item.isSelected ? 'selected-text' : '' }}">{{ $item.name }}</text>
+        <text class="check-mark" if="{{ $item.isSelected }}">✓</text>
+      </div>
+
+      <div class="tz-stepper-card" if="{{ isManualTimezone }}">
+        <div class="tz-step-btn" onclick="adjustManualTimezone(-1)">
+          <text class="tz-step-btn-text">-1h</text>
+        </div>
+        <text class="tz-value-text">{{ manualTimezoneStr }}</text>
+        <div class="tz-step-btn" onclick="adjustManualTimezone(1)">
+          <text class="tz-step-btn-text">+1h</text>
+        </div>
       </div>
 
       <!-- City Presets Section -->
@@ -95,12 +115,14 @@ import geolocation from '@system.geolocation';
 import vibrator from '@system.vibrator';
 import { CITIES } from '../../common/cities.js';
 import { loadSettings, saveSettings, getCachedSettings, DEFAULT_SETTINGS } from '../../common/storage.js';
+import { resolveTimezone, formatUtcOffset } from '../../common/timezone.js';
 
 export default {
   data: {
     settings: null,
     currentCityName: '--',
     currentCoords: '--',
+    activeTimezoneLabel: '',
     gpsBtnText: '📡 Sync Current GPS Location',
     gpsStatusMsg: '',
     hasSavedGps: false,
@@ -108,6 +130,9 @@ export default {
     isCurrentlyUsingGps: false,
     vibrateOnAdhan: true,
     cityList: [],
+    tzModeList: [],
+    isManualTimezone: false,
+    manualTimezoneStr: 'UTC+3',
     methodList: [],
     asrList: [],
     timeFormatList: []
@@ -157,6 +182,25 @@ export default {
       const gLonH = gLon >= 0 ? 'E' : 'W';
       this.savedGpsCoords = `${Math.abs(gLat).toFixed(2)}° ${gLatH}, ${Math.abs(gLon).toFixed(2)}° ${gLonH}`;
     }
+
+    // Build timezone mode & active offset info
+    const tzInfo = resolveTimezone(this.settings, new Date());
+    this.activeTimezoneLabel = tzInfo.label;
+    const tzMode = this.settings.timezoneMode === 'manual' ? 'manual' : 'auto';
+    this.isManualTimezone = tzMode === 'manual';
+    const manualVal = typeof this.settings.manualTimezone === 'number'
+      ? this.settings.manualTimezone
+      : tzInfo.offset;
+    this.manualTimezoneStr = formatUtcOffset(manualVal);
+
+    const tzModes = [
+      { key: 'auto', name: 'Automatic (City & DST)' },
+      { key: 'manual', name: 'Manual UTC Offset' }
+    ];
+    this.tzModeList = tzModes.map(tm => ({
+      ...tm,
+      isSelected: tm.key === tzMode
+    }));
 
     // Build time format options
     const timeFormats = [
@@ -215,9 +259,39 @@ export default {
     this.settings.latitude = city.lat;
     this.settings.longitude = city.lon;
     this.settings.timezone = city.timezone !== undefined ? city.timezone : Math.round(city.lon / 15.0);
+    this.settings.dstRule = city.dstRule || 'none';
     this.settings.method = city.method;
     this.settings.asrRule = city.asrRule;
     this.settings.locationMode = 'preset';
+
+    await saveSettings(this.settings);
+    this.updateLists();
+
+    try {
+      vibrator.vibrate({ mode: 'short' });
+    } catch (e) {}
+  },
+
+  async selectTimezoneMode(modeKey) {
+    if (modeKey === 'manual' && typeof this.settings.manualTimezone !== 'number') {
+      this.settings.manualTimezone = resolveTimezone(this.settings, new Date()).offset;
+    }
+    this.settings.timezoneMode = modeKey;
+    await saveSettings(this.settings);
+    this.updateLists();
+
+    try {
+      vibrator.vibrate({ mode: 'short' });
+    } catch (e) {}
+  },
+
+  async adjustManualTimezone(delta) {
+    const currentVal = typeof this.settings.manualTimezone === 'number'
+      ? this.settings.manualTimezone
+      : resolveTimezone(this.settings, new Date()).offset;
+    const nextVal = Math.max(-12, Math.min(14, currentVal + delta));
+    this.settings.timezoneMode = 'manual';
+    this.settings.manualTimezone = nextVal;
 
     await saveSettings(this.settings);
     this.updateLists();
@@ -290,6 +364,7 @@ export default {
           this.settings.cityName = 'Current Location (GPS)';
           this.settings.locationMode = 'gps';
           this.settings.selectedCityId = 'gps';
+          this.settings.dstRule = 'none';
 
           // Persist the locked GPS location for later use
           this.settings.hasSavedGps = true;
@@ -435,6 +510,39 @@ export default {
   color: #34D399;
   margin-top: 8px;
   text-align: center;
+}
+
+.tz-stepper-card {
+  width: 100%;
+  background-color: #111827;
+  border-radius: 16px;
+  padding: 12px;
+  margin-bottom: 10px;
+  justify-content: space-between;
+  align-items: center;
+  border: 1px solid #1E293B;
+}
+
+.tz-step-btn {
+  width: 96px;
+  height: 54px;
+  border-radius: 14px;
+  background-color: #1E3A5F;
+  border: 1px solid #3B82F6;
+  justify-content: center;
+  align-items: center;
+}
+
+.tz-step-btn-text {
+  color: #FFFFFF;
+  font-size: 24px;
+  font-weight: bold;
+}
+
+.tz-value-text {
+  color: #34D399;
+  font-size: 28px;
+  font-weight: bold;
 }
 
 .preset-row {

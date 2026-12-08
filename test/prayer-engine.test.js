@@ -1,6 +1,8 @@
 import { PrayerEngine, METHODS, ASR_RULES } from '../src/common/prayer-engine.js';
 import { calculateQiblaDirection, calculateDistanceToKaaba, computeNeedleAngle } from '../src/common/qibla.js';
 import { getHijriDate } from '../src/common/hijri.js';
+import { resolveTimezone, isDstActive, formatUtcOffset } from '../src/common/timezone.js';
+import { CITIES } from '../src/common/cities.js';
 
 let passedTests = 0;
 let totalTests = 0;
@@ -139,6 +141,105 @@ const times24h = engine24h.calculate(testDate, 24.7136, 46.6753, 3);
 console.log(`  24h Asr:     ${times24h.asr.timeStr}`);
 assert(!times24h.asr.timeStr.includes('AM') && !times24h.asr.timeStr.includes('PM'), '24h format contains no AM/PM');
 assert(times24h.asr.timeStr.startsWith('15:'), '24h Asr starts with 15:');
+
+// 9. Test Timezone & Automatic/Manual DST Resolution
+console.log('\nTest 9: Timezone & Automatic/Manual DST Resolution');
+const dec8 = new Date(2026, 11, 8); // Dec 8, 2026 (Egypt Winter Time UTC+2)
+const jul1 = new Date(2026, 6, 1);  // Jul 1, 2026 (Egypt Summer Time UTC+3)
+
+// Mit Ghamr & Cairo in Winter
+const mitGhamrSettings = { locationMode: 'preset', selectedCityId: 'mit_ghamr', cityName: 'Mit Ghamr', timezoneMode: 'auto' };
+const mitGhamrDec = resolveTimezone(mitGhamrSettings, dec8);
+assert(mitGhamrDec.offset === 2 && mitGhamrDec.isDst === false, 'Mit Ghamr Dec 8 resolves to UTC+2 (Winter)');
+
+const cairoDec = resolveTimezone({ locationMode: 'preset', selectedCityId: 'cairo', cityName: 'Cairo', timezoneMode: 'auto' }, dec8);
+assert(cairoDec.offset === 2 && cairoDec.isDst === false, 'Cairo Dec 8 resolves to UTC+2 (Winter)');
+
+// Verify Mit Ghamr Asr display and countdown alignment on Dec 8 at 14:00 EET (12:00 UTC)
+const mitGhamrScheduleDec = engineEgypt.calculate(dec8, 30.7192, 31.2589, mitGhamrDec.offset);
+console.log(`  Mit Ghamr Dec 8 Asr (tz=${mitGhamrDec.offset}): ${mitGhamrScheduleDec.asr.timeStr}`);
+assert(mitGhamrScheduleDec.asr.hours === 14, 'Mit Ghamr Dec 8 Asr displays in 14:xx (02:xx PM)');
+const nowAt2pmEet = new Date(Date.UTC(2026, 11, 8, 12, 0, 0)); // 14:00 EET (UTC+2)
+const nextFrom2pmEet = engineEgypt.getNextPrayer(mitGhamrScheduleDec, nowAt2pmEet);
+const expectedWaitSec = ((mitGhamrScheduleDec.asr.hours - 14) * 3600) + (mitGhamrScheduleDec.asr.minutes * 60);
+assert(nextFrom2pmEet.nextPrayer.key === 'asr' && nextFrom2pmEet.totalDiffSec === expectedWaitSec, 'At 14:00 EET countdown matches displayed Asr time');
+
+// Egypt DST 2026 transition boundaries (Last Friday of April = Apr 24; Last Thursday of October = Oct 29)
+assert(isDstActive('egypt', new Date(2026, 3, 23)) === false, 'Egypt Apr 23, 2026 is Winter (DST inactive)');
+assert(isDstActive('egypt', new Date(2026, 3, 24)) === true, 'Egypt Apr 24, 2026 is Summer (DST active)');
+assert(isDstActive('egypt', new Date(2026, 9, 29)) === true, 'Egypt Oct 29, 2026 is Summer (DST active)');
+assert(isDstActive('egypt', new Date(2026, 9, 30)) === false, 'Egypt Oct 30, 2026 is Winter (DST inactive)');
+assert(resolveTimezone(mitGhamrSettings, jul1).offset === 3, 'Mit Ghamr Jul 1 resolves to UTC+3 (Summer)');
+
+// Buraydah stays UTC+3 year-round
+const buraydahSettings = { locationMode: 'preset', selectedCityId: 'buraydah', cityName: 'Buraydah', timezoneMode: 'auto' };
+assert(resolveTimezone(buraydahSettings, dec8).offset === 3 && resolveTimezone(buraydahSettings, dec8).isDst === false, 'Buraydah Dec 8 is UTC+3 without DST');
+assert(resolveTimezone(buraydahSettings, jul1).offset === 3 && resolveTimezone(buraydahSettings, jul1).isDst === false, 'Buraydah Jul 1 is UTC+3 without DST');
+
+// London EU DST (Dec 8 = UTC+0, Jul 1 = UTC+1)
+const londonSettings = { locationMode: 'preset', selectedCityId: 'london', cityName: 'London', timezoneMode: 'auto' };
+assert(resolveTimezone(londonSettings, dec8).offset === 0, 'London Dec 8 resolves to UTC+0');
+assert(resolveTimezone(londonSettings, jul1).offset === 1, 'London Jul 1 resolves to UTC+1');
+
+// Legacy saved settings migration (stored timezone: 3 without timezoneMode/dstRule)
+const legacyMitGhamr = { selectedCityId: 'mit_ghamr', cityName: 'Mit Ghamr', timezone: 3 };
+assert(resolveTimezone(legacyMitGhamr, dec8).offset === 2, 'Legacy Mit Ghamr settings auto-resolve to UTC+2 in Winter');
+
+// Manual mode overrides
+assert(resolveTimezone({ ...mitGhamrSettings, timezoneMode: 'manual', manualTimezone: 3 }, dec8).offset === 3, 'Manual override forces UTC+3 in Winter');
+assert(resolveTimezone({ ...mitGhamrSettings, timezoneMode: 'manual', manualTimezone: 2 }, jul1).offset === 2, 'Manual override forces UTC+2 in Summer');
+
+// GPS Auto mode in Mit Ghamr coordinates
+const gpsMitGhamr = { locationMode: 'gps', latitude: 30.7192, longitude: 31.2589, timezoneMode: 'auto', dstRule: 'none' };
+assert(resolveTimezone(gpsMitGhamr, dec8).offset === 2, 'GPS at Mit Ghamr Dec 8 resolves to UTC+2');
+assert(resolveTimezone(gpsMitGhamr, jul1).offset === 3, 'GPS at Mit Ghamr Jul 1 resolves to UTC+3');
+
+// formatUtcOffset check
+assert(formatUtcOffset(2) === 'UTC+2' && formatUtcOffset(0) === 'UTC+0' && formatUtcOffset(-5) === 'UTC-5', 'formatUtcOffset formats offsets cleanly');
+
+// 10. Expanded City Presets & US DST Validation
+console.log('\nTest 10: Expanded City Presets & US DST Validation');
+assert(CITIES.length === 48, `Expected 48 cities, got ${CITIES.length}`);
+
+const cityIds = new Set(CITIES.map(c => c.id));
+assert(cityIds.size === CITIES.length, 'All city IDs are unique');
+
+const validDstRules = ['none', 'egypt', 'eu', 'us'];
+let allCitiesValid = true;
+for (const city of CITIES) {
+  const metaValid =
+    typeof city.lat === 'number' && !isNaN(city.lat) && city.lat >= -90 && city.lat <= 90 &&
+    typeof city.lon === 'number' && !isNaN(city.lon) && city.lon >= -180 && city.lon <= 180 &&
+    typeof city.timezone === 'number' && !isNaN(city.timezone) &&
+    Boolean(METHODS[city.method]) &&
+    Boolean(ASR_RULES[city.asrRule]) &&
+    validDstRules.includes(city.dstRule);
+
+  const tzResolved = resolveTimezone({ locationMode: 'preset', selectedCityId: city.id, cityName: city.name, timezoneMode: 'auto' }, dec8);
+  const cityEngine = new PrayerEngine({ method: city.method, asrRule: city.asrRule });
+  const sched = cityEngine.calculate(dec8, city.lat, city.lon, tzResolved.offset);
+  const schedValid = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].every(k =>
+    sched[k] && typeof sched[k].hours === 'number' && !isNaN(sched[k].hours) &&
+    typeof sched[k].minutes === 'number' && !isNaN(sched[k].minutes) &&
+    typeof sched[k].timestamp === 'number' && !isNaN(sched[k].timestamp)
+  );
+
+  if (!metaValid || !schedValid) {
+    allCitiesValid = false;
+    console.error(`  [ERROR] Invalid city configuration or calculation: ${city.id}`);
+  }
+}
+assert(allCitiesValid, 'All 48 city presets have valid metadata and calculate valid prayer times on Dec 8, 2026');
+
+// US DST 2026 boundaries (2nd Sunday of March = Mar 8, 1st Sunday of November = Nov 1)
+assert(isDstActive('us', new Date(2026, 2, 7)) === false, 'US Mar 7, 2026 is Standard Time (DST inactive)');
+assert(isDstActive('us', new Date(2026, 2, 8)) === true, 'US Mar 8, 2026 is Daylight Time (DST active)');
+assert(isDstActive('us', new Date(2026, 9, 31)) === true, 'US Oct 31, 2026 is Daylight Time (DST active)');
+assert(isDstActive('us', new Date(2026, 10, 1)) === false, 'US Nov 1, 2026 is Standard Time (DST inactive)');
+
+const nySettings = { locationMode: 'preset', selectedCityId: 'new_york', cityName: 'New York', timezoneMode: 'auto' };
+assert(resolveTimezone(nySettings, dec8).offset === -5, 'New York Dec 8 resolves to UTC-5');
+assert(resolveTimezone(nySettings, jul1).offset === -4, 'New York Jul 1 resolves to UTC-4');
 
 console.log(`\n=== RESULTS: ${passedTests} / ${totalTests} TESTS PASSED ===`);
 if (passedTests === totalTests) {

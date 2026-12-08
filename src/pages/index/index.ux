@@ -61,6 +61,7 @@ import vibrator from '@system.vibrator';
 import { PrayerEngine } from '../../common/prayer-engine.js';
 import { getHijriDate } from '../../common/hijri.js';
 import { loadSettings, getCachedSettings } from '../../common/storage.js';
+import { resolveTimezone } from '../../common/timezone.js';
 
 export default {
   data: {
@@ -139,9 +140,8 @@ export default {
       timeFormat: this.settings.timeFormat || '12h'
     });
 
-    const tz = (typeof this.settings.timezone === 'number')
-      ? this.settings.timezone
-      : Math.round((this.settings.longitude || 46.6753) / 15.0);
+    const tzInfo = resolveTimezone(this.settings, now);
+    const tz = tzInfo.offset;
 
     this.schedule = engine.calculate(
       now,
@@ -151,7 +151,7 @@ export default {
       hijri.isRamadan
     );
 
-    console.log(`[PrayerApp] Computed for ${this.cityName} (tz=${tz}): Fajr=${this.schedule.fajr.timeStr}, Dhuhr=${this.schedule.dhuhr.timeStr}, Asr=${this.schedule.asr.timeStr}, Maghrib=${this.schedule.maghrib.timeStr}, Isha=${this.schedule.isha.timeStr}`);
+    console.log(`[PrayerApp] Computed for ${this.cityName} (${tzInfo.label}): Fajr=${this.schedule.fajr.timeStr}, Dhuhr=${this.schedule.dhuhr.timeStr}, Asr=${this.schedule.asr.timeStr}, Maghrib=${this.schedule.maghrib.timeStr}, Isha=${this.schedule.isha.timeStr}`);
 
     this.updateTick();
   },
