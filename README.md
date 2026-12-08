@@ -4,7 +4,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Xiaomi%20Vela%20RTOS-blue.svg)](https://iot.mi.com/vela/)
 [![Device](https://img.shields.io/badge/Device-Redmi%20Watch%206-orange.svg)](https://www.mi.com/)
 [![QuickApp](https://img.shields.io/badge/Format-QuickApp%20(.rpk)-purple.svg)](https://iot.mi.com/vela/quickapp/)
-[![Offline First](https://img.shields.io/badge/Network-100%25%20Offline-success.svg)](#features)
+[![Offline First](https://img.shields.io/badge/Network-100%25%20Offline-success.svg)](#-key-features)
 
 A standalone, 100% offline-first Islamic Prayer Times and Qibla application built specifically for the **Xiaomi Redmi Watch 6** (Model `M2523W1`, Bestechnic BES SoC, Apache NuttX RTOS) using the **Xiaomi Vela JS QuickApp** wearable framework.
 
@@ -17,7 +17,6 @@ A standalone, 100% offline-first Islamic Prayer Times and Qibla application buil
 - [Architecture & Technical Design](#-architecture--technical-design)
 - [Project Structure](#-project-structure)
 - [Prerequisites & Building from Source](#-prerequisites--building-from-source)
-- [Testing & Verification](#-testing--verification)
 - [Simulator Testing (AIoT-IDE)](#-simulator-testing-aiot-ide)
 - [Real Watch Installation (AstroBox-NG & AuthKey Extraction)](#-real-watch-installation-via-astrobox-ng)
   - [Understanding the AuthKey Token](#understanding-the-authkey-token)
@@ -59,11 +58,18 @@ The **Redmi Watch 6** runs Xiaomi HyperOS powered by the Apache NuttX-based **Xi
 - **📍 Location Modes & Persistent GPS Lock**:
   - **Standalone GNSS/GPS Sync**: One-tap hardware location lock via `@system.geolocation`.
   - **Persistent GPS Lock**: Saves your locked GPS coordinates across app and watch restarts. Settings includes a one-tap `📍 Use Saved GPS (XX.XX° N, YY.YY° E)` button to re-apply your fix anytime without waiting for satellites.
-  - **Offline City Presets**: Built-in coordinates and calculation presets for:
-    - **Saudi Arabia**: Riyadh, Makkah, Madinah, Buraydah
-    - **Egypt**: Cairo, Mit Ghamr
-    - **Gulf & Levant**: Dubai, Abu Dhabi, Kuwait City, Doha, Amman, Beirut, Baghdad
-    - **International**: Istanbul, London, Jakarta, Kuala Lumpur
+  - **48 Offline Islamic & Global City Presets**: Built-in coordinates, calculation conventions, and DST rules organized by region:
+    - **Saudi Arabia**: Riyadh, Makkah, Madinah, Jeddah, Dammam, Buraydah
+    - **Egypt**: Cairo, Alexandria, Mansoura, Mit Ghamr
+    - **Levant & Iraq**: Jerusalem (Al-Quds), Amman, Damascus, Beirut, Baghdad
+    - **Gulf States & Yemen**: Dubai, Abu Dhabi, Kuwait City, Doha, Manama, Muscat, Sana'a
+    - **North Africa**: Tunis, Algiers, Casablanca, Fez, Tripoli, Khartoum
+    - **Turkey, Central Asia & Iran**: Istanbul, Ankara, Samarkand, Tehran
+    - **South & Southeast Asia**: Karachi, Lahore, Islamabad, Dhaka, New Delhi, Jakarta, Kuala Lumpur, Singapore
+    - **Europe & North America**: Cordoba, Sarajevo, London, Paris, Berlin, New York, Chicago, Toronto
+- **🕒 Automatic DST & Manual Timezone Mode**:
+  - **Automatic Mode**: Uses each city's standard winter offset plus offline Daylight Saving Time rules (Egypt: last Friday of April → last Thursday of October; UK/Europe: last Sunday of March → last Sunday of October; North America: 2nd Sunday of March → 1st Sunday of November), plus coordinate inference in GPS mode.
+  - **Manual UTC Offset**: Interactive `-1h` / `+1h` stepper (`UTC-12` to `UTC+14`) in Settings for immediate manual control while traveling or if regional DST rules change.
 - **📐 Major Calculation Conventions**:
   - Umm al-Qura University (Makkah)
   - Muslim World League (MWL)
@@ -101,6 +107,7 @@ Redmi Watch 6 (Xiaomi Vela RTOS / NuttX)
 │  │  ├── qibla.js          (Great-circle bearing)    │  │
 │  │  ├── hijri.js          (Umm al-Qura converter)   │  │
 │  │  ├── cities.js         (Offline presets)         │  │
+│  │  ├── timezone.js       (Auto DST & UTC modes)    │  │
 │  │  └── storage.js        (Cached async storage)    │  │
 │  └─────────────────────┬────────────────────────────┘  │
 │                        │                               │
@@ -127,14 +134,15 @@ RedmiWatchPrayerTime/
 │   │   ├── prayer-engine.js       # Solar trigonometry calculation engine
 │   │   ├── qibla.js               # Spherical great-circle bearing calculations
 │   │   ├── hijri.js               # Algorithmic Gregorian-to-Hijri converter
-│   │   ├── cities.js              # Built-in offline global cities database
+│   │   ├── cities.js              # 48 built-in offline Islamic & global city presets
+│   │   ├── timezone.js            # Offline DST rules & Auto/Manual UTC resolver
 │   │   └── storage.js             # Async storage wrapper with deduplication
 │   └── pages/
 │       ├── index/index.ux         # Main Dashboard & Timeline Screen
 │       ├── qibla/qibla.ux         # Qibla Direction & Kaaba Distance Screen
 │       └── settings/settings.ux   # Location, Method, Format & Alert Settings
 ├── test/
-│   └── prayer-engine.test.js      # Automated unit test suite (27 assertions)
+│   └── prayer-engine.test.js      # Automated unit test suite (55 assertions)
 ├── sign/                          # Packaging certificates (debug & release)
 ├── dist/                          # Compiled .rpk package outputs
 ├── package.json                   # Build scripts and dependencies
@@ -153,8 +161,8 @@ RedmiWatchPrayerTime/
 
 ### 1. Clone & Install Dependencies
 ```bash
-git clone https://github.com/your-username/RedmiWatchPrayerTime.git
-cd RedmiWatchPrayerTime
+git clone https://github.com/ashahin1/RedmiWatch_PrayerTime.git
+cd RedmiWatch_PrayerTime
 npm install
 ```
 
@@ -162,7 +170,7 @@ npm install
 ```bash
 npm test
 ```
-Runs 27 assertions verifying astronomical accuracy against ground truth in Riyadh, Cairo, Karachi, London, and Jakarta, testing Asr rules, time formatting, and sub-millisecond execution speeds.
+Runs 55 assertions verifying astronomical accuracy against ground truth in Riyadh, Cairo, Karachi, London, and Jakarta, Asr rules, 12h/24h formatting, Egypt/EU/US DST transitions, auto/manual timezone overrides, sub-millisecond execution speeds, and all 48 city presets.
 
 ### 3. Build Debug Package (.rpk)
 ```bash
@@ -282,7 +290,8 @@ Inside the app, tap the **⚙ Settings** button at the bottom of the home screen
 | Setting | Options / Description |
 | :--- | :--- |
 | **Location Mode** | **Sync Current GPS** (standalone GNSS lock) or **Use Saved GPS** (instant restore without satellites). |
-| **City Presets** | 16 built-in global cities with optimized default conventions. |
+| **Timezone & DST** | **Automatic (City & DST)** or **Manual UTC Offset** (`UTC-12` to `UTC+14` via `-1h`/`+1h` stepper). |
+| **City Presets** | 48 built-in Islamic & global cities with optimized default conventions and DST rules. |
 | **Time Format** | **12-Hour** (`03:04 PM`) or **24-Hour** (`15:04`). |
 | **Calculation Method** | Umm al-Qura (Makkah), MWL, Egyptian General Authority, Karachi, Dubai, ISNA. |
 | **Asr Juristic Rule** | **Standard** (Shafi'i/Maliki/Hanbali) or **Hanafi**. |
@@ -305,7 +314,12 @@ Inside the app, tap the **⚙ Settings** button at the bottom of the home screen
 - Once locked, the coordinates are saved permanently in watch storage. You can switch to cities and return to your saved GPS coordinates anytime using **📍 Use Saved GPS** without needing an outdoor fix again.
 
 ### 4. Watch rebooted when opening Qibla
-- Make sure you are running release **v1.0.0 (commit `3f8937c` or later)**. Older builds had unstable sensor calls which caused RTOS panics. The current version uses mathematical great-circle spherical calculations that are 100% crash-free.
+- Make sure you are running the latest release `v1.0.0`. Older builds had unstable sensor calls which caused RTOS panics. The current version uses mathematical great-circle spherical calculations that are 100% crash-free.
+
+### 5. Prayer times are off by 1 hour after a seasonal clock change or while traveling
+- Open **⚙ Settings** on the watch and check the **TIMEZONE & DST** section.
+- **Automatic (City & DST)** automatically switches between winter and summer time for supported regions (Egypt, UK/Europe, North America) and infers DST for GPS coordinates.
+- If a country changes its DST schedule unexpectedly or you want a fixed offset, switch to **Manual UTC Offset** and tap `-1h` / `+1h` until your local `UTC` offset matches.
 
 ---
 
